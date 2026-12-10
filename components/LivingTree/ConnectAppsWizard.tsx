@@ -14,7 +14,7 @@ import GitRepoPicker from './GitRepoPicker';
 const PRESETS: Array<{ kind: AppConnectionKind; name: string; hint: string; url: string }> = [
   { kind: 'writerslens', name: 'Writer’s Lens', hint: 'Se riega sola: entras con GitHub y listo', url: '' },
   { kind: 'youtube', name: 'YouTube', hint: 'Se riega sola: cada vídeo publicado es un fruto', url: '' },
-  { kind: 'gitrepo', name: 'Repo local', hint: 'Se riega sola: cada commit en tu carpeta ~/dev riega su rama', url: '' },
+  { kind: 'gitrepo', name: 'Repo local', hint: 'Se riega sola: cada commit en tu carpeta ~/dev riega su hoja', url: '' },
   { kind: 'webapp', name: '', hint: 'Una app web tuya o de otros', url: 'https://' },
   { kind: 'bear', name: 'Bear', hint: 'Notas con etiquetas por proyecto', url: 'bear://x-callback-url/search?tag={etiqueta}' },
   { kind: 'github', name: 'GitHub', hint: 'Repositorios de código', url: 'https://github.com/' },
@@ -57,7 +57,7 @@ type WlProject = { id: string; name: string; words: number };
 
 /** Step by step set-up of the apps where the work happens: how to open them and how they report activity. */
 const ConnectAppsWizard: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
-  const { connections, projects, saveConnection, removeConnection, updateProjectBranch, patchSourceState, recordExternalActivity } = useContext(
+  const { connections, projects, currentTasks, saveConnection, removeConnection, updateProjectBranch, patchSourceState, recordExternalActivity } = useContext(
     AppContext
   ) as AppContextType;
   const [step, setStep] = useState(-1);
@@ -215,7 +215,12 @@ const ConnectAppsWizard: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
                     <span className="nm">
                       {app.name}
                       <span className="dd" style={{ display: 'block' }}>
-                        {projects.filter((p) => p.appId === app.id).length} ramas ·{' '}
+                        {app.kind === 'gitrepo'
+                          ? app.taskId
+                            ? `riega «${currentTasks.find((t) => t.id === app.taskId)?.title || 'hoja borrada'}»`
+                            : 'sin hoja'
+                          : `${projects.filter((p) => p.appId === app.id).length} ramas`}{' '}
+                        ·{' '}
                         {app.tracking === 'auto' ? 'se riega sola' : app.tracking === 'link' ? 'avisa con enlace' : 'anotas a mano'}
                         {app.tracking === 'auto' && app.sourceState?.error ? <span style={{ color: '#b8432f' }}> · {app.sourceState.error}</span> : null}
                         {app.tracking === 'auto' && !app.sourceState?.error && app.sourceState?.checkedAt ? (

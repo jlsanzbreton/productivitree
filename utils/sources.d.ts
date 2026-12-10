@@ -10,6 +10,7 @@ export function describeWritersLensEdit(edit: WritersLensEdit): string;
 export interface GitCommit { hash: string; at: string; author: string; subject: string }
 export function parseGitLog(text: string): GitCommit[];
 export function newCommits(commits: GitCommit[], seenHashes?: string[]): GitCommit[];
+export function repoWebUrl(remote: string): string;
 export function commitUrl(remote: string, hash: string): string;
 export function suggestBranchForRepo<B extends { id: string; title: string }>(repoName: string, branches?: B[]): B | null;
 export function mergeDuplicateSources<C extends { id: string; kind: string; tracking: string; channelId?: string; repoPath?: string; createdAt?: string; openUrl: string; sourceState?: object }, P extends { appId?: string }>(

@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AppContext, AppContextType } from '../../contexts/AppContext';
 import { isFruit, twigParent } from '../../utils/livingTreeModel';
-import { confirmAction } from '../../services/desktop';
+import { confirmAction, isDesktop, openRepoFolder } from '../../services/desktop';
 import { continueUrl, isDone, leafState, openExternal, when } from './treeHelpers';
 
 interface TaskBenchProps {
@@ -17,11 +17,27 @@ interface TaskBenchProps {
 
 /** Workbench for one leaf: continue in its app, see what was done, take notes, pick its fruit. */
 const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFruit, onOpenFruit, onOpenTask, onPromoted }) => {
-  const { currentTasks, projects, connections, achievements, patchTask, logTaskWork, commentActivity, setTaskDone, archiveItem, sproutLeaf, promoteTwig, setTaskParent } =
-    useContext(AppContext) as AppContextType;
+  const {
+    currentTasks,
+    projects,
+    connections,
+    achievements,
+    patchTask,
+    logTaskWork,
+    commentActivity,
+    setTaskDone,
+    archiveItem,
+    sproutLeaf,
+    promoteTwig,
+    setTaskParent,
+  } = useContext(AppContext) as AppContextType;
   const [kidTitle, setKidTitle] = useState('');
   /** Entry of the history being commented, and the text being written. */
-  const [commenting, setCommenting] = useState<{ id: string; text: string } | null>(null);
+  const [repoError, setRepoError] = useState('');
+  const [commenting, setCommenting] = useState<{
+    id: string;
+    text: string;
+  } | null>(null);
   const task = currentTasks.find((item) => item.id === taskId) || null;
   const project = task ? projects.find((item) => item.id === task.projectId) || null : null;
   const [notes, setNotes] = useState(task?.notes || '');
@@ -45,6 +61,14 @@ const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFr
 
   const app = connections.find((c) => c.id === project.appId);
   const url = continueUrl(project, task, connections);
+  // A local repo that waters this leaf: «Continuar» opens its folder (Mac app), GitHub stays one click away.
+  const repo = connections.find((c) => c.kind === 'gitrepo' && c.taskId === task.id && c.repoPath);
+  const localRepo = Boolean(repo && isDesktop() && !task.link);
+  const openRepo = () => {
+    if (!repo?.repoPath) return;
+    setRepoError('');
+    openRepoFolder(repo.repoPath).catch((error) => setRepoError(error instanceof Error ? error.message : String(error)));
+  };
   const [state, color] = leafState(task);
   const fruits = achievements.filter((item) => isFruit(item) && item.fromTaskId === task.id);
   const activity = task.activity || [];
@@ -115,16 +139,33 @@ const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFr
         {isDone(task) ? ' · terminada' : ''}
       </p>
 
-      <button className="lt-cont" aria-disabled={!url} onClick={() => url && openExternal(url)}>
-        {url ? `Continuar en ${app?.name || 'su enlace'}` : app ? `Continuar en ${app.name}` : 'Sin app conectada'}
-        <small>
-          {url
-            ? `Abre «${task.title}» donde lo dejaste`
-            : app
-              ? `${app.name} aún no tiene enlace: añádelo en Conectar apps o pega abajo el del documento`
-              : 'Conecta una app a esta rama o pega abajo el enlace del documento'}
-        </small>
-      </button>
+      {localRepo && repo ? (
+        <>
+          <button className="lt-cont" onClick={openRepo}>
+            Continuar en {repo.name}
+            <small>Abre la carpeta del repo en tu editor (o en Finder)</small>
+          </button>
+          {repoError && <div className="lt-msg err">{repoError}</div>}
+          {repo.openUrl && (
+            <p className="lt-last">
+              <button className="lt-link" onClick={() => openExternal(repo.openUrl)}>
+                Ver {repo.name} en GitHub
+              </button>
+            </p>
+          )}
+        </>
+      ) : (
+        <button className="lt-cont" aria-disabled={!url} onClick={() => url && openExternal(url)}>
+          {url ? `Continuar en ${app?.name || 'su enlace'}` : app ? `Continuar en ${app.name}` : 'Sin app conectada'}
+          <small>
+            {url
+              ? `Abre «${task.title}» donde lo dejaste`
+              : app
+                ? `${app.name} aún no tiene enlace: añádelo en Conectar apps o pega abajo el del documento`
+                : 'Conecta una app a esta rama o pega abajo el enlace del documento'}
+          </small>
+        </button>
+      )}
 
       <h3>Lo último que hiciste</h3>
       {activity.length ? (
@@ -162,7 +203,14 @@ const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFr
                   </button>
                 </form>
               ) : entry.comment ? (
-                <span className="lt-plain" style={{ display: 'block', fontStyle: 'italic', margin: '2px 0' }}>
+                <span
+                  className="lt-plain"
+                  style={{
+                    display: 'block',
+                    fontStyle: 'italic',
+                    margin: '2px 0',
+                  }}
+                >
                   {entry.comment}
                 </span>
               ) : null}
@@ -171,7 +219,15 @@ const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFr
                 {commenting?.id !== entry.id && (
                   <>
                     {' · '}
-                    <button className="lt-link" onClick={() => setCommenting({ id: entry.id, text: entry.comment || '' })}>
+                    <button
+                      className="lt-link"
+                      onClick={() =>
+                        setCommenting({
+                          id: entry.id,
+                          text: entry.comment || '',
+                        })
+                      }
+                    >
                       {entry.comment ? 'editar comentario' : 'comentar'}
                     </button>
                   </>
@@ -214,7 +270,13 @@ const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFr
               {kids.map((kid) => {
                 const [, kidColor] = leafState(kid);
                 return (
-                  <li key={kid.id} className={`lt-click${isDone(kid) ? ' done' : ''}`} tabIndex={0} onClick={() => onOpenTask(kid.id)} onKeyDown={(e) => e.key === 'Enter' && onOpenTask(kid.id)}>
+                  <li
+                    key={kid.id}
+                    className={`lt-click${isDone(kid) ? ' done' : ''}`}
+                    tabIndex={0}
+                    onClick={() => onOpenTask(kid.id)}
+                    onKeyDown={(e) => e.key === 'Enter' && onOpenTask(kid.id)}
+                  >
                     <i className="lt-dot" style={{ background: kidColor }} />
                     <span className="nm">{kid.title}</span>
                     <span className="dd">{isDone(kid) ? 'hecha' : when(kid.lastActivityAt)}</span>
@@ -233,7 +295,9 @@ const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFr
               })}
             </ul>
           ) : (
-            <p className="lt-plain">Si esta tarea se divide en varias, dale hojas propias: crecerá como una ramita. Si se hace grande, podrás convertirla en rama.</p>
+            <p className="lt-plain">
+              Si esta tarea se divide en varias, dale hojas propias: crecerá como una ramita. Si se hace grande, podrás convertirla en rama.
+            </p>
           )}
           <form className="lt-inline" onSubmit={addKid} style={{ display: 'flex', gap: 8 }}>
             <input
@@ -285,7 +349,13 @@ const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFr
       {fruits.length ? (
         <ul className="lt-list">
           {fruits.map((fruit) => (
-            <li key={fruit.id} className="lt-click" tabIndex={0} onClick={() => onOpenFruit(project.id, fruit.id)} onKeyDown={(e) => e.key === 'Enter' && onOpenFruit(project.id, fruit.id)}>
+            <li
+              key={fruit.id}
+              className="lt-click"
+              tabIndex={0}
+              onClick={() => onOpenFruit(project.id, fruit.id)}
+              onKeyDown={(e) => e.key === 'Enter' && onOpenFruit(project.id, fruit.id)}
+            >
               <i className="lt-dot" style={{ background: fruit.harvested ? '#d34a35' : '#96be50' }} />
               <span className="nm">{fruit.title}</span>
               <span className="dd">{fruit.harvested ? 'cosechado' : 'madurando'}</span>
