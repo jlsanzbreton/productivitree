@@ -65,9 +65,11 @@ export interface ActivityEntry {
   source: string;
   text: string;
   url?: string;
+  /** What you added afterwards from the leaf's workbench (e.g. to explain a commit). */
+  comment?: string;
 }
 
-export type AppConnectionKind = 'webapp' | 'bear' | 'github' | 'docs' | 'other' | 'writerslens' | 'youtube';
+export type AppConnectionKind = 'webapp' | 'bear' | 'github' | 'docs' | 'other' | 'writerslens' | 'youtube' | 'gitrepo';
 /** manual: you log it; link: the app opens an activity link; auto: Productivitree checks the app itself. */
 export type AppTrackingMode = 'manual' | 'link' | 'auto';
 
@@ -85,6 +87,10 @@ export interface AppSourceState {
   projectBranch?: Record<string, string>;
   /** Writer's Lens: projects already given their first watering (the words written before connecting). */
   firstWatered?: string[];
+  /** Local repo: commits already turned into waterings. */
+  seenCommits?: string[];
+  /** Local repo: only commits made after this moment count (when it was connected). */
+  since?: string;
 }
 
 /** An app the user works in, set up with the connect-apps wizard. */
@@ -98,6 +104,8 @@ export interface AppConnection {
   createdAt: string;
   /** YouTube channel id (UC…), for kind 'youtube'. */
   channelId?: string;
+  /** Folder of a local git repo (~/dev/…), for kind 'gitrepo'. */
+  repoPath?: string;
   /** Automatic sources only. */
   sourceState?: AppSourceState;
 }

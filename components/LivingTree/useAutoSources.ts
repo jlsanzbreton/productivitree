@@ -1,9 +1,9 @@
 import { useCallback, useContext, useEffect, useRef } from 'react';
 import { AppContext, AppContextType } from '../../contexts/AppContext';
 import type { AppConnection } from '../../types';
-import { fetchYoutubeFeed, isDesktop } from '../../services/desktop';
+import { fetchYoutubeFeed, isDesktop, readLocalCommits } from '../../services/desktop';
 import { readWritersLens } from '../../services/writersLens';
-import { describeWritersLensEdit, diffWritersLens, newVideos, parseYoutubeFeed, WritersLensEdit } from '../../utils/sources';
+import { commitUrl, describeWritersLensEdit, diffWritersLens, newCommits, newVideos, parseGitLog, parseYoutubeFeed, WritersLensEdit } from '../../utils/sources';
 import { norm } from '../../utils/activityLink';
 
 /** A Writer's Lens project whose branch is not known yet: ask once ("¿Estabas con…?"). */
@@ -20,7 +20,8 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 
 /**
  * Checks the automatic sources (Mac app): every 15 minutes, on start and when coming
- * back to the window. YouTube videos become fruits; Writer's Lens edits water a leaf.
+ * back to the window. YouTube videos become fruits; Writer's Lens edits and commits in
+ * local repos water a leaf.
  */
 export const useAutoSources = ({ onToast, onAsk }: { onToast: (text: string) => void; onAsk: (question: SourceQuestion) => void }) => {
   const ctx = useContext(AppContext) as AppContextType;
@@ -90,15 +91,43 @@ export const useAutoSources = ({ onToast, onAsk }: { onToast: (text: string) => 
     if (moved) patchSourceState(connection.id, { projectBranch: map });
   };
 
+  // One watering per commit on the branch's most recent open leaf (or a leaf named after the
+  // repo if the branch has none). Only commits made after connecting count.
+  const checkGitRepo = async (connection: AppConnection) => {
+    const { patchSourceState, recordExternalActivity } = ctxRef.current;
+    if (!connection.repoPath) throw new Error('Falta la carpeta del repo.');
+    const since = connection.sourceState?.since || connection.createdAt;
+    const { log, remote } = await readLocalCommits(connection.repoPath, since);
+    const fresh = newCommits(parseGitLog(log), connection.sourceState?.seenCommits);
+    const branch = branchFor(connection);
+    if (fresh.length && !branch) throw new Error('Marca en qué rama va este repo para que sus commits la rieguen.');
+    const watered: string[] = [];
+    fresh.forEach((commit) => {
+      if (!branch) return;
+      const activity = { branch: branch.id, app: connection.name, note: commit.subject, url: commitUrl(remote, commit.hash), at: commit.at };
+      let result = recordExternalActivity(activity);
+      if (!result.ok) result = recordExternalActivity({ ...activity, task: connection.name });
+      if (result.ok) watered.push(commit.hash);
+    });
+    if (watered.length && branch) {
+      handlers.current.onToast(
+        watered.length === 1 ? `${connection.name} regó ${branch.title}: «${fresh[0].subject}».` : `${watered.length} commits de ${connection.name} regaron ${branch.title}.`
+      );
+    }
+    const seen = [...new Set([...(connection.sourceState?.seenCommits || []), ...watered])].slice(-500);
+    patchSourceState(connection.id, { seenCommits: seen, since, checkedAt: new Date().toISOString(), error: undefined });
+  };
+
   const runNow = useCallback(async () => {
     if (!isDesktop() || running.current) return;
     running.current = true;
     lastRun.current = Date.now();
     try {
-      const sources = ctxRef.current.connections.filter((c) => c.tracking === 'auto' && (c.kind === 'youtube' || c.kind === 'writerslens'));
+      const sources = ctxRef.current.connections.filter((c) => c.tracking === 'auto' && ['youtube', 'writerslens', 'gitrepo'].includes(c.kind));
       for (const connection of sources) {
         try {
           if (connection.kind === 'youtube') await checkYoutube(connection);
+          else if (connection.kind === 'gitrepo') await checkGitRepo(connection);
           else await checkWritersLens(connection);
         } catch (error) {
           ctxRef.current.patchSourceState(connection.id, { error: errorText(error), checkedAt: new Date().toISOString() });

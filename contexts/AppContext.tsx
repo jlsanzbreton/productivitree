@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AchievementData,
   ActivityEntry,
@@ -159,6 +159,8 @@ export interface AppContextType {
   setTaskDone: (taskId: string, done: boolean) => void;
   patchTask: (taskId: string, patch: Partial<Pick<ProjectStageLeaf, 'notes' | 'link' | 'title' | 'description'>>) => void;
   logTaskWork: (taskId: string, text?: string) => void;
+  /** Adds (or clears, with '') your own comment on one entry of a leaf's history. */
+  commentActivity: (taskId: string, entryId: string, comment: string) => void;
   archiveItem: (kind: HistoryKind, id: string) => void;
   restoreItem: (kind: HistoryKind, id: string) => void;
   purgeItem: (kind: HistoryKind, id: string) => void;
@@ -181,6 +183,8 @@ export interface ExternalActivity {
   app?: string;
   note?: string;
   url?: string;
+  /** When it happened (ISO); now if missing. */
+  at?: string;
 }
 
 export interface ImportedTree {
@@ -827,6 +831,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
+  const commentActivity = useCallback((taskId: string, entryId: string, comment: string) => {
+    const text = comment.trim();
+    setCurrentTasks((prev) =>
+      prev.map((item) =>
+        item.id !== taskId
+          ? item
+          : {
+              ...item,
+              activity: (item.activity || []).map((entry) => {
+                if (entry.id !== entryId) return entry;
+                const { comment: _old, ...rest } = entry;
+                return text ? { ...rest, comment: text } : rest;
+              }),
+            }
+      )
+    );
+  }, []);
+
   const logTaskWork = useCallback(
     (taskId: string, text?: string) => {
       const now = new Date().toISOString();
@@ -906,18 +928,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [achievements, currentTasks, logEvent, projects]
   );
 
+  // Several activities can arrive in one go (one per commit): each builds on the previous
+  // one instead of on the tasks of the last render.
+  const latestTasks = useRef(currentTasks);
+  latestTasks.current = currentTasks;
   const recordExternalActivity = useCallback(
     (activity: ExternalActivity) => {
+      const at = activity.at ? new Date(activity.at) : null;
       const result = applyActivity(
         {
           projects: projects.filter((item) => !item.deletedAt),
-          stages: currentTasks,
+          stages: latestTasks.current,
           userId: currentUser.id,
           newId,
+          ...(at && !Number.isNaN(at.getTime()) ? { now: at } : {}),
         },
         { task: '', app: '', note: '', url: '', ...activity }
       );
       if (!result.ok || !result.stages) return { ok: false, message: result.error || 'No se pudo anotar la actividad.' };
+      latestTasks.current = result.stages as ProjectStageLeaf[];
       setCurrentTasks(result.stages as ProjectStageLeaf[]);
       if (result.created && result.taskId) logEvent('leaf', result.taskId, activity.task || '', 'created', 'desde un enlace de actividad');
       recordMeaningfulActivity();
@@ -1244,6 +1273,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTaskDone,
         patchTask,
         logTaskWork,
+        commentActivity,
         archiveItem,
         restoreItem,
         purgeItem,

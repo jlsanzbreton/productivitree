@@ -9,10 +9,12 @@ import { connectWritersLens, disconnectWritersLens, readWritersLens, writersLens
 import { parseYoutubeChannelId } from '../../utils/sources';
 import { openExternal } from './treeHelpers';
 import { WRITERS_LENS_APP } from './useAutoSources';
+import GitRepoPicker from './GitRepoPicker';
 
 const PRESETS: Array<{ kind: AppConnectionKind; name: string; hint: string; url: string }> = [
   { kind: 'writerslens', name: 'Writer’s Lens', hint: 'Se riega sola: entras con GitHub y listo', url: '' },
   { kind: 'youtube', name: 'YouTube', hint: 'Se riega sola: cada vídeo publicado es un fruto', url: '' },
+  { kind: 'gitrepo', name: 'Repo local', hint: 'Se riega sola: cada commit en tu carpeta ~/dev riega su rama', url: '' },
   { kind: 'webapp', name: '', hint: 'Una app web tuya o de otros', url: 'https://' },
   { kind: 'bear', name: 'Bear', hint: 'Notas con etiquetas por proyecto', url: 'bear://x-callback-url/search?tag={etiqueta}' },
   { kind: 'github', name: 'GitHub', hint: 'Repositorios de código', url: 'https://github.com/' },
@@ -21,7 +23,7 @@ const PRESETS: Array<{ kind: AppConnectionKind; name: string; hint: string; url:
 ];
 
 /** Kinds that Productivitree checks on its own (Mac app). */
-const AUTO_KINDS: AppConnectionKind[] = ['writerslens', 'youtube'];
+const AUTO_KINDS: AppConnectionKind[] = ['writerslens', 'youtube', 'gitrepo'];
 const studioUrl = (channelId: string) => `https://studio.youtube.com/channel/${channelId}`;
 
 /**
@@ -257,7 +259,7 @@ const ConnectAppsWizard: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
 
         {step === 0 && (
           <>
-            <p className="lt-sub">¿Dónde haces el trabajo? Pulsa la que sea. Writer’s Lens y YouTube se conectan solas; para las demás le pones nombre y enlace.</p>
+            <p className="lt-sub">¿Dónde haces el trabajo? Pulsa la que sea. Writer’s Lens, YouTube y tus repos locales se conectan solos; para las demás le pones nombre y enlace.</p>
             <div className="lt-choices">
               {PRESETS.map((preset) => (
                 <button
@@ -290,7 +292,9 @@ const ConnectAppsWizard: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
           </>
         )}
 
-        {step === 1 && (
+        {step === 1 && draft.kind === 'gitrepo' && <GitRepoPicker />}
+
+        {step === 1 && draft.kind !== 'gitrepo' && (
           <>
             <label className="lt-field">
               Nombre
@@ -515,7 +519,11 @@ const ConnectAppsWizard: React.FC<{ isOpen: boolean; onClose: () => void }> = ({
             >
               {step === 0 ? 'Cancelar' : '← Atrás'}
             </button>
-            {step === 0 ? null : step < 3 ? (
+            {step === 0 ? null : draft.kind === 'gitrepo' ? (
+              <button className="lt-btn sprout" onClick={() => setStep(-1)}>
+                Listo
+              </button>
+            ) : step < 3 ? (
               <button className="lt-btn sprout" disabled={!canNext} onClick={() => setStep(step + 1)}>
                 Siguiente
               </button>

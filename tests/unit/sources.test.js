@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { describeWritersLensEdit, diffWritersLens, mergeDuplicateSources, newVideos, parseYoutubeChannelId, parseYoutubeFeed } from '../../utils/sources.js';
+import { commitUrl, describeWritersLensEdit, diffWritersLens, mergeDuplicateSources, newCommits, newVideos, parseGitLog, parseYoutubeChannelId, parseYoutubeFeed, suggestBranchForRepo } from '../../utils/sources.js';
 
 const FEED = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
@@ -83,4 +83,60 @@ test('two Writer’s Lens connections become one, keeping branches and answers',
   assert.ok(kept.sourceState.sections.s);
   assert.equal(kept.openUrl, 'https://wl.example');
   assert.equal(mergeDuplicateSources(result.connections, result.projects).changed, false);
+});
+
+const US = '\u001f';
+const RS = '\u001e';
+const LOG =
+  `bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb${US}2026-12-10T21:30:00+01:00${US}Jose${US}Riego desde el repo local${RS}\n` +
+  `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa${US}2026-12-10T20:10:00+01:00${US}Jose${US}${RS}\n` +
+  `no-es-un-hash${US}x${US}y${US}z${RS}\n`;
+
+test('reads git log output and keeps only new commits, oldest first', () => {
+  const commits = parseGitLog(LOG);
+  assert.equal(commits.length, 2);
+  assert.equal(commits[0].subject, 'Riego desde el repo local');
+  assert.equal(commits[1].subject, 'Commit sin mensaje');
+  assert.deepEqual(
+    newCommits(commits, []).map((c) => c.hash[0]),
+    ['a', 'b']
+  );
+  assert.deepEqual(
+    newCommits(commits, ['a'.repeat(40)]).map((c) => c.hash[0]),
+    ['b']
+  );
+  assert.deepEqual(parseGitLog(''), []);
+});
+
+test('links commits on GitHub for https and ssh remotes', () => {
+  assert.equal(commitUrl('https://github.com/jlsanzbreton/productivitree.git', 'abc1234'), 'https://github.com/jlsanzbreton/productivitree/commit/abc1234');
+  assert.equal(commitUrl('git@github.com:jlsanzbreton/editor-studio.git', 'abc1234'), 'https://github.com/jlsanzbreton/editor-studio/commit/abc1234');
+  assert.equal(commitUrl('https://gitlab.com/x/y.git', 'abc1234'), '');
+  assert.equal(commitUrl('', 'abc1234'), '');
+});
+
+test('suggests the branch named like the repo folder, or none', () => {
+  const branches = [
+    { id: 'b1', title: 'Editor Studio' },
+    { id: 'b2', title: 'Productivitree' },
+    { id: 'b3', title: 'Risks In Sync Studio' },
+    { id: 'b4', title: 'Writer’s Lens' },
+  ];
+  assert.equal(suggestBranchForRepo('editor-studio', branches)?.id, 'b1');
+  assert.equal(suggestBranchForRepo('productivitree', branches)?.id, 'b2');
+  assert.equal(suggestBranchForRepo('Risks-In-Sync-Studio', branches)?.id, 'b3');
+  assert.equal(suggestBranchForRepo('writers-lens', branches)?.id, 'b4');
+  assert.equal(suggestBranchForRepo('memorice', branches), null);
+  assert.equal(suggestBranchForRepo('', branches), null);
+});
+
+test('one connection per local repo', () => {
+  const connections = [
+    { id: 'g1', kind: 'gitrepo', tracking: 'auto', repoPath: '/Users/j/dev/x', openUrl: '', createdAt: '1', sourceState: { seenCommits: ['a'] } },
+    { id: 'g2', kind: 'gitrepo', tracking: 'auto', repoPath: '/Users/j/dev/x', openUrl: '', createdAt: '2', sourceState: { seenCommits: ['b'] } },
+    { id: 'g3', kind: 'gitrepo', tracking: 'auto', repoPath: '/Users/j/dev/y', openUrl: '', createdAt: '3' },
+  ];
+  const result = mergeDuplicateSources(connections, [{ appId: 'g2' }]);
+  assert.equal(result.connections.length, 2);
+  assert.deepEqual([...result.connections.find((c) => c.repoPath === '/Users/j/dev/x').sourceState.seenCommits].sort(), ['a', 'b']);
 });
