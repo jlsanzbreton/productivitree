@@ -39,6 +39,9 @@ export const branchState = (project: ProjectBranch, tasks: ProjectStageLeaf[]): 
 /** URL that "Continuar en …" opens for a task: its own link first, then the branch app's template. */
 export const continueUrl = (project: ProjectBranch, task: ProjectStageLeaf | null, connections: AppConnection[]) => {
   if (task?.link && isSafeOpenUrl(task.link)) return task.link;
+  // A leaf watered by a local repo opens the repo (on GitHub).
+  const repo = task ? connections.find((c) => c.kind === 'gitrepo' && c.taskId === task.id && c.openUrl) : undefined;
+  if (repo && isSafeOpenUrl(repo.openUrl)) return repo.openUrl;
   const app = connections.find((c) => c.id === project.appId);
   if (!app || !app.openUrl) return '';
   const url = fillUrlTemplate(app.openUrl, { branch: project.title, task: task?.title || '' });
