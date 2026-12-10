@@ -1,5 +1,9 @@
 import { createPortal } from 'react-dom';
 import React, { useContext, useEffect, useRef, useState } from 'react';
+import { desktopDataLocation } from '../../services/desktop';
+import { diagnosticsLocation, readDiagnostics } from '../../services/diagnostics';
+import { confirmAction } from '../../services/desktop';
+import { parseTreeJson } from '../../utils/treeJson';
 import '../LivingTree/livingTree.css';
 import { AppContext, AppContextType, BackupSummary } from '../../contexts/AppContext';
 import { TESTER_FEEDBACK_URL } from '../../constants';
@@ -23,6 +27,9 @@ const PrivacyModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOp
   const [backupError, setBackupError] = useState<string | null>(null);
   const [pendingRestore, setPendingRestore] = useState<{ text: string; summary: BackupSummary } | null>(null);
   const [isRestoring, setIsRestoring] = useState(false);
+  const [dataFile, setDataFile] = useState<string | null>(null);
+  const [logFile, setLogFile] = useState<string | null>(null);
+  const [logStatus, setLogStatus] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const formatDate = (iso: string | null) => (iso ? new Date(iso).toLocaleString('es-ES') : 'fecha desconocida');
 
@@ -31,6 +38,9 @@ const PrivacyModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOp
     setStatus(null);
     setBackupError(null);
     setPendingRestore(null);
+    desktopDataLocation().then(setDataFile);
+    diagnosticsLocation().then(setLogFile);
+    setLogStatus(null);
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -48,8 +58,8 @@ const PrivacyModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOp
   const handleDownloadBackup = async () => {
     setBackupError(null);
     try {
-      await downloadBackup();
-      setStatus('Copia descargada. Guárdala en un sitio seguro, por ejemplo iCloud Drive.');
+      if (!(await downloadBackup())) return;
+      setStatus('Copia guardada. Guárdala en un sitio seguro, por ejemplo iCloud Drive.');
     } catch (_error) {
       setBackupError('No se pudo crear el archivo de copia.');
     }
@@ -61,12 +71,28 @@ const PrivacyModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOp
     if (!file) return;
     setStatus(null);
     setBackupError(null);
+    let text = '';
     try {
-      const text = await file.text();
+      text = await file.text();
       setPendingRestore({ text, summary: previewBackup(text) });
     } catch (error) {
       setPendingRestore(null);
-      setBackupError(error instanceof Error ? error.message : 'No se pudo leer el archivo de copia.');
+      // A tree file (the simple JSON format) is not a backup: say where it goes.
+      let isTree = false;
+      try {
+        isTree = parseTreeJson(text).ok;
+      } catch {
+        isTree = false;
+      }
+      setBackupError(
+        isTree
+          ? 'Este archivo es un árbol, no una copia de seguridad. Cárgalo desde «Importar / exportar» en el panel del árbol.'
+          : error instanceof Error && /not valid JSON|does not look like/.test(error.message)
+            ? 'Este archivo no es una copia de seguridad de Productivitree.'
+            : error instanceof Error
+              ? error.message
+              : 'No se pudo leer el archivo de copia.'
+      );
     }
   };
 
@@ -152,14 +178,19 @@ const PrivacyModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOp
         )}
 
         <h3>Tus datos</h3>
+        {dataFile && (
+          <p className="lt-sub">
+            En esta app de Mac tu árbol se guarda en un archivo de tu ordenador, que no sale de él: <code>{dataFile}</code>
+          </p>
+        )}
         <div className="lt-acts" style={{ marginTop: 0 }}>
           <button className="lt-btn full" onClick={copyBackup}>
             Copiar todos los datos al portapapeles
           </button>
           <button
             className="lt-btn danger full"
-            onClick={() => {
-              if (!window.confirm('Esto borra tu árbol y todos tus datos de este navegador, y vuelve a empezar con el árbol de ejemplo. ¿Seguro?')) return;
+            onClick={async () => {
+              if (!(await confirmAction('Esto borra tu árbol y todos tus datos, y vuelve a empezar con el árbol de ejemplo. ¿Seguro?'))) return;
               deleteAllData();
               onClose();
             }}
@@ -171,6 +202,37 @@ const PrivacyModal: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOp
           <div className="lt-msg" role="status">
             {status}
           </div>
+        )}
+
+        {logFile && (
+          <>
+            <h3>Registro de errores</h3>
+            <p className="lt-sub">
+              La app de Mac anota sus errores, los momentos en que se congela y lo último que hiciste antes. Se queda en tu Mac (
+              <code>{logFile}</code>). Si algo falla, cópialo y pégamelo para ver qué pasó.
+            </p>
+            <div className="lt-acts" style={{ marginTop: 0 }}>
+              <button
+                className="lt-btn full"
+                onClick={async () => {
+                  try {
+                    const text = await readDiagnostics();
+                    await navigator.clipboard.writeText(text || '(registro vacío)');
+                    setLogStatus(`Registro copiado (${text.split('\n').filter(Boolean).length} líneas).`);
+                  } catch {
+                    setLogStatus('No se pudo copiar el registro.');
+                  }
+                }}
+              >
+                Copiar el registro
+              </button>
+            </div>
+            {logStatus && (
+              <div className="lt-msg" role="status">
+                {logStatus}
+              </div>
+            )}
+          </>
         )}
 
         <h3>Comentarios</h3>

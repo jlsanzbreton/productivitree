@@ -5,7 +5,7 @@
 export const ACTIVITY_PARAM = 'actividad';
 const MAX_ACTIVITY = 50;
 
-const norm = (value) =>
+export const norm = (value) =>
   String(value || '')
     .toLowerCase()
     .normalize('NFD')
@@ -26,6 +26,23 @@ export const parseActivityParams = (search) => {
     note: (params.get('nota') || '').trim(),
     url: (params.get('url') || '').trim(),
   };
+};
+
+/** Activity links for the Mac app: productivitree://actividad?rama=…&tarea=… */
+export const DESKTOP_ACTIVITY_ORIGIN = 'productivitree://actividad';
+
+/**
+ * Turns a productivitree:// link into the query string parseActivityParams reads.
+ * Returns null for links of other schemes or that do not carry an activity.
+ */
+export const activitySearchFromUrl = (url) => {
+  const text = String(url || '').trim();
+  const match = /^productivitree:\/\/([^/?#]*)\/?(\?[^#]*)?/i.exec(text);
+  if (!match) return null;
+  const params = new URLSearchParams(match[2] || '');
+  if (match[1].toLowerCase() === ACTIVITY_PARAM && !params.has(ACTIVITY_PARAM)) params.set(ACTIVITY_PARAM, '1');
+  if (!params.has(ACTIVITY_PARAM)) return null;
+  return `?${params.toString()}`;
 };
 
 /** Builds the activity link for a given app origin; placeholders stay for shortcuts to fill. */
@@ -113,7 +130,8 @@ export const applyActivity = ({ projects, stages, userId, now = new Date(), newI
 
   const updated = {
     ...target,
-    lastActivityAt: stamp,
+    // An older event (a commit read later) does not make the leaf look less recent.
+    lastActivityAt: String(target.lastActivityAt || '') > stamp ? target.lastActivityAt : stamp,
     status: target.status === 'completed' ? 'completed' : 'in_progress',
     activity: [entry, ...(target.activity || [])].slice(0, MAX_ACTIVITY),
   };

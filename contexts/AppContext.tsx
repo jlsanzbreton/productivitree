@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AchievementData,
   ActivityEntry,
@@ -55,7 +55,10 @@ import {
   restoreBackup,
 } from '../services/backupService';
 import { backupFileName, summarizeBackup } from '../utils/backup';
+import { saveTextFile } from '../services/desktop';
 import { analyzeDraftNow, getAttemptHistory, getLatestResult, loadLatestDraft, saveDraft } from '../services/passionService';
+import { breadcrumb } from '../services/diagnostics';
+import { mergeDuplicateSources } from '../utils/sources';
 
 export interface AppContextType {
   currentUser: User;
@@ -121,7 +124,8 @@ export interface AppContextType {
   privacySettings: PrivacySettings;
   setPrivacySettings: React.Dispatch<React.SetStateAction<PrivacySettings>>;
   exportAllData: () => string;
-  downloadBackup: () => Promise<void>;
+  /** false when the person cancels the save dialog (Mac app). */
+  downloadBackup: () => Promise<boolean>;
   previewBackup: (text: string) => BackupSummary;
   restoreFromBackup: (text: string) => Promise<void>;
   lastBackupAt: string | null;
@@ -136,12 +140,18 @@ export interface AppContextType {
   connections: AppConnection[];
   saveConnection: (connection: Omit<AppConnection, 'id' | 'createdAt'> & { id?: string }) => string;
   removeConnection: (connectionId: string) => void;
+  /** Merges into an automatic source's memory (last check, seen videos, …). */
+  patchSourceState: (connectionId: string, patch: Partial<NonNullable<AppConnection['sourceState']>>) => void;
   removeExampleParts: (parts: { purpose: boolean; rootIds: string[]; trunkIds: string[]; branchIds: string[]; appIds: string[] }) => void;
   history: HistoryEntry[];
   /** Everything, including archived (deleted) items. */
   archive: { projects: ProjectBranch[]; stages: ProjectStageLeaf[]; achievements: AchievementData[] };
   sproutBranch: (input: SproutBranchInput) => string;
-  sproutLeaf: (projectId: string, input: { title: string; link?: string; notes?: string }) => string;
+  sproutLeaf: (projectId: string, input: { title: string; link?: string; notes?: string; parentTaskId?: string }) => string;
+  /** Turns a twig (a leaf with leaves) into a branch of its own, next to the original one. */
+  promoteTwig: (taskId: string) => string | null;
+  /** Puts an existing leaf on a twig of its branch (parentId) or back on the branch (null). */
+  setTaskParent: (taskId: string, parentId: string | null) => void;
   sproutFruit: (projectId: string, input: { title: string; fromTaskId?: string; harvested?: boolean; link?: string }) => string;
   setFruitHarvested: (fruitId: string, harvested: boolean) => void;
   updateFruit: (fruitId: string, patch: Partial<Pick<AchievementData, 'title' | 'link' | 'description'>>) => void;
@@ -149,6 +159,8 @@ export interface AppContextType {
   setTaskDone: (taskId: string, done: boolean) => void;
   patchTask: (taskId: string, patch: Partial<Pick<ProjectStageLeaf, 'notes' | 'link' | 'title' | 'description'>>) => void;
   logTaskWork: (taskId: string, text?: string) => void;
+  /** Adds (or clears, with '') your own comment on one entry of a leaf's history. */
+  commentActivity: (taskId: string, entryId: string, comment: string) => void;
   archiveItem: (kind: HistoryKind, id: string) => void;
   restoreItem: (kind: HistoryKind, id: string) => void;
   purgeItem: (kind: HistoryKind, id: string) => void;
@@ -171,6 +183,8 @@ export interface ExternalActivity {
   app?: string;
   note?: string;
   url?: string;
+  /** When it happened (ISO); now if missing. */
+  at?: string;
 }
 
 export interface ImportedTree {
@@ -491,6 +505,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logEvent = useCallback((kind: HistoryKind, entityId: string, title: string, action: HistoryAction, detail?: string) => {
     const entry: HistoryEntry = { id: newId('log'), at: new Date().toISOString(), kind, entityId, title, action, ...(detail ? { detail } : {}) };
+    breadcrumb(`${kind} ${action}: ${title}${detail ? ` (${detail})` : ''}`);
     setHistory((prev) => [entry, ...prev].slice(0, MAX_HISTORY));
   }, []);
 
@@ -583,7 +598,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const id = connection.id || newId('app');
     setConnections((prev) => {
       const existing = prev.find((item) => item.id === id);
-      const next: AppConnection = { ...connection, id, createdAt: existing?.createdAt || new Date().toISOString() };
+      // Keep what automatic sources remember (sourceState) when the wizard edits a connection.
+      const next: AppConnection = { ...existing, ...connection, id, createdAt: existing?.createdAt || new Date().toISOString() };
       return existing ? prev.map((item) => (item.id === id ? next : item)) : [...prev, next];
     });
     return id;
@@ -592,6 +608,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const removeConnection = useCallback((connectionId: string) => {
     setConnections((prev) => prev.filter((item) => item.id !== connectionId));
     setProjects((prev) => prev.map((item) => (item.appId === connectionId ? { ...item, appId: undefined } : item)));
+  }, []);
+
+  // The same automatic source connected twice would water everything twice: keep one.
+  useEffect(() => {
+    const result = mergeDuplicateSources(connections, projects);
+    if (!result.changed) return;
+    breadcrumb('Unidas dos conexiones de la misma fuente automática');
+    setConnections(result.connections);
+    setProjects(result.projects);
+  }, [connections, projects]);
+
+  const patchSourceState = useCallback((connectionId: string, patch: Partial<NonNullable<AppConnection['sourceState']>>) => {
+    setConnections((prev) =>
+      prev.map((item) => (item.id === connectionId ? { ...item, sourceState: { ...item.sourceState, ...patch } } : item))
+    );
   }, []);
 
   // Quietly removes the untouched parts of the first-run example tree (not logged: they were never the person's).
@@ -627,9 +658,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const sproutLeaf = useCallback(
-    (projectId: string, input: { title: string; link?: string; notes?: string }) => {
+    (projectId: string, input: { title: string; link?: string; notes?: string; parentTaskId?: string }) => {
       const now = new Date().toISOString();
       const id = newId('stage');
+      const parent = input.parentTaskId ? currentTasks.find((item) => item.id === input.parentTaskId && !item.deletedAt) : undefined;
       setCurrentTasks((prev) => [
         ...prev,
         {
@@ -644,14 +676,77 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           lastActivityAt: now,
           ...(input.link ? { link: input.link } : {}),
           ...(input.notes ? { notes: input.notes } : {}),
+          ...(parent ? { parentTaskId: parent.parentTaskId || parent.id } : {}),
         },
       ]);
       const project = projects.find((item) => item.id === projectId);
-      logEvent('leaf', id, input.title, 'created', project ? `en ${project.title}` : undefined);
+      logEvent('leaf', id, input.title, 'created', parent ? `en la ramita ${parent.title}` : project ? `en ${project.title}` : undefined);
       recordMeaningfulActivity();
       return id;
     },
-    [currentUser.id, logEvent, projects, recordMeaningfulActivity]
+    [currentTasks, currentUser.id, logEvent, projects, recordMeaningfulActivity]
+  );
+
+  const setTaskParent = useCallback(
+    (taskId: string, parentId: string | null) => {
+      const task = currentTasks.find((item) => item.id === taskId && !item.deletedAt);
+      if (!task) return;
+      const parent = parentId ? currentTasks.find((item) => item.id === parentId && !item.deletedAt) : undefined;
+      // Same branch only, and twigs are one level deep: a twig cannot hang from another, nor carry its own twig into one.
+      if (parentId && (!parent || parent.projectId !== task.projectId || parent.parentTaskId || parent.id === task.id)) return;
+      if (parentId && currentTasks.some((item) => item.parentTaskId === task.id && !item.deletedAt)) return;
+      setCurrentTasks((prev) =>
+        prev.map((item) => {
+          if (item.id !== taskId) return item;
+          if (parentId) return { ...item, parentTaskId: parentId };
+          const { parentTaskId: _drop, ...rest } = item;
+          return rest;
+        })
+      );
+      logEvent('leaf', task.id, task.title, 'created', parent ? `movida a la ramita ${parent.title}` : 'sacada de su ramita');
+    },
+    [currentTasks, logEvent]
+  );
+
+  const promoteTwig = useCallback(
+    (taskId: string) => {
+      const twig = currentTasks.find((item) => item.id === taskId && !item.deletedAt);
+      const origin = twig ? projects.find((item) => item.id === twig.projectId) : undefined;
+      if (!twig || !origin) return null;
+      const kids = currentTasks.filter((item) => item.parentTaskId === twig.id && !item.deletedAt).map((item) => item.id);
+      const now = new Date().toISOString();
+      const branchId = addProjectBranch({
+        title: twig.title,
+        description: twig.notes || twig.description || '',
+        priorityLevel: origin.priorityLevel,
+        status: 'active',
+        grownFrom: origin.id,
+        ...(origin.appId ? { appId: origin.appId } : {}),
+        ...(origin.rootId ? { rootId: origin.rootId } : {}),
+      });
+      // Its leaves move to the new branch as plain leaves; the twig itself is now the branch.
+      const moved = new Set([twig.id, ...kids]);
+      setCurrentTasks((prev) =>
+        prev.map((item) => {
+          if (item.id === twig.id) return { ...item, deletedAt: now };
+          if (!kids.includes(item.id)) return item;
+          const { parentTaskId: _drop, ...rest } = item;
+          return { ...rest, projectId: branchId };
+        })
+      );
+      setAchievements((prev) =>
+        prev.map((item) => {
+          if (!item.fromTaskId || !moved.has(item.fromTaskId)) return item;
+          if (item.fromTaskId !== twig.id) return { ...item, projectId: branchId };
+          const { fromTaskId: _drop, ...rest } = item;
+          return { ...rest, projectId: branchId };
+        })
+      );
+      logEvent('branch', branchId, twig.title, 'grown', `de la rama ${origin.title}`);
+      logEvent('leaf', twig.id, twig.title, 'deleted', `se convirtió en la rama ${twig.title}`);
+      return branchId;
+    },
+    [addProjectBranch, currentTasks, logEvent, projects]
   );
 
   const sproutFruit = useCallback(
@@ -736,6 +831,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
+  const commentActivity = useCallback((taskId: string, entryId: string, comment: string) => {
+    const text = comment.trim();
+    setCurrentTasks((prev) =>
+      prev.map((item) =>
+        item.id !== taskId
+          ? item
+          : {
+              ...item,
+              activity: (item.activity || []).map((entry) => {
+                if (entry.id !== entryId) return entry;
+                const { comment: _old, ...rest } = entry;
+                return text ? { ...rest, comment: text } : rest;
+              }),
+            }
+      )
+    );
+  }, []);
+
   const logTaskWork = useCallback(
     (taskId: string, text?: string) => {
       const now = new Date().toISOString();
@@ -815,18 +928,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [achievements, currentTasks, logEvent, projects]
   );
 
+  // Several activities can arrive in one go (one per commit): each builds on the previous
+  // one instead of on the tasks of the last render.
+  const latestTasks = useRef(currentTasks);
+  latestTasks.current = currentTasks;
   const recordExternalActivity = useCallback(
     (activity: ExternalActivity) => {
+      const at = activity.at ? new Date(activity.at) : null;
       const result = applyActivity(
         {
           projects: projects.filter((item) => !item.deletedAt),
-          stages: currentTasks,
+          stages: latestTasks.current,
           userId: currentUser.id,
           newId,
+          ...(at && !Number.isNaN(at.getTime()) ? { now: at } : {}),
         },
         { task: '', app: '', note: '', url: '', ...activity }
       );
       if (!result.ok || !result.stages) return { ok: false, message: result.error || 'No se pudo anotar la actividad.' };
+      latestTasks.current = result.stages as ProjectStageLeaf[];
       setCurrentTasks(result.stages as ProjectStageLeaf[]);
       if (result.created && result.taskId) logEvent('leaf', result.taskId, activity.task || '', 'created', 'desde un enlace de actividad');
       recordMeaningfulActivity();
@@ -837,6 +957,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const importTree = useCallback(
     (data: ImportedTree, options?: { quiet?: boolean }) => {
+      breadcrumb(`Importar árbol: ${data.projects.length} ramas`);
       setCurrentUser((prev) => ({ ...prev, purpose: data.purpose || prev.purpose }));
       setRoots(data.roots);
       setTrunkSegments(data.trunkSegments);
@@ -1001,16 +1122,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const downloadBackup = useCallback(async () => {
     const now = new Date();
     const json = await createBackupJson(persistedState, now);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = backupFileName(now);
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    if (!(await saveTextFile(backupFileName(now), json))) return false;
     setLastBackupAt(markBackupDone(now));
+    return true;
   }, [persistedState]);
 
   const previewBackup = useCallback((text: string): BackupSummary => summarizeBackup(parseBackup(text)), []);
@@ -1145,10 +1259,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         connections,
         saveConnection,
         removeConnection,
+        patchSourceState,
         removeExampleParts,
         history,
         sproutBranch,
         sproutLeaf,
+        promoteTwig,
+        setTaskParent,
         sproutFruit,
         setFruitHarvested,
         updateFruit,
@@ -1156,6 +1273,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTaskDone,
         patchTask,
         logTaskWork,
+        commentActivity,
         archiveItem,
         restoreItem,
         purgeItem,

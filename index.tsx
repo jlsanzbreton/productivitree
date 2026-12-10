@@ -4,6 +4,8 @@ import './index.css';
 import App from './App';
 import { AppProvider } from './contexts/AppContext';
 import AppErrorBoundary from './components/ErrorBoundary/AppErrorBoundary';
+import { startDesktopStorage } from './services/desktop';
+import { startDiagnostics } from './services/diagnostics';
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {
@@ -11,7 +13,9 @@ if (!rootElement) {
 }
 
 const root = ReactDOM.createRoot(rootElement);
-root.render(
+// Mac app: keep a log of errors and hangs, and read the tree from its file before starting.
+startDiagnostics();
+startDesktopStorage().finally(() => root.render(
   <React.StrictMode>
     <AppErrorBoundary>
       <AppProvider>
@@ -19,4 +23,4 @@ root.render(
       </AppProvider>
     </AppErrorBoundary>
   </React.StrictMode>
-);
+));

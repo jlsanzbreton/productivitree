@@ -49,6 +49,8 @@ export interface ProjectBranch {
   rootId?: string;
   /** Name of the harvested fruit this branch sprouted from. */
   sproutedFrom?: string;
+  /** Branch whose twig grew into this one; it comes out of the trunk next to it. */
+  grownFrom?: string;
   /** Optional placement overrides for the drawing. */
   side?: 'left' | 'right' | 'center';
   height?: number;
@@ -63,10 +65,33 @@ export interface ActivityEntry {
   source: string;
   text: string;
   url?: string;
+  /** What you added afterwards from the leaf's workbench (e.g. to explain a commit). */
+  comment?: string;
 }
 
-export type AppConnectionKind = 'webapp' | 'bear' | 'github' | 'docs' | 'other';
-export type AppTrackingMode = 'manual' | 'link';
+export type AppConnectionKind = 'webapp' | 'bear' | 'github' | 'docs' | 'other' | 'writerslens' | 'youtube' | 'gitrepo';
+/** manual: you log it; link: the app opens an activity link; auto: Productivitree checks the app itself. */
+export type AppTrackingMode = 'manual' | 'link' | 'auto';
+
+/** What an automatic source remembers between checks (Mac app). */
+export interface AppSourceState {
+  /** When it was last checked. */
+  checkedAt?: string;
+  /** Last problem, shown in the apps list. */
+  error?: string;
+  /** YouTube: videos already turned into fruits. */
+  seenVideos?: string[];
+  /** Writer's Lens: section id → content hash and word count at the last check. */
+  sections?: Record<string, { h: string; w: number }>;
+  /** Writer's Lens: project id → branch id it waters ('' = none). Asked the first time. */
+  projectBranch?: Record<string, string>;
+  /** Writer's Lens: projects already given their first watering (the words written before connecting). */
+  firstWatered?: string[];
+  /** Local repo: commits already turned into waterings. */
+  seenCommits?: string[];
+  /** Local repo: only commits made after this moment count (when it was connected). */
+  since?: string;
+}
 
 /** An app the user works in, set up with the connect-apps wizard. */
 export interface AppConnection {
@@ -77,6 +102,12 @@ export interface AppConnection {
   openUrl: string;
   tracking: AppTrackingMode;
   createdAt: string;
+  /** YouTube channel id (UC…), for kind 'youtube'. */
+  channelId?: string;
+  /** Folder of a local git repo (~/dev/…), for kind 'gitrepo'. */
+  repoPath?: string;
+  /** Automatic sources only. */
+  sourceState?: AppSourceState;
 }
 
 export enum LeafStatus {
@@ -103,6 +134,8 @@ export interface ProjectStageLeaf {
   activity?: ActivityEntry[];
   /** Direct link to this task's document, overriding the app's URL. */
   link?: string;
+  /** Leaf this one grows from: a leaf with leaves of its own is a twig. */
+  parentTaskId?: string;
   deletedAt?: string;
 }
 
@@ -126,6 +159,7 @@ export type HistoryKind = 'branch' | 'leaf' | 'fruit';
 export type HistoryAction =
   | 'created'
   | 'sprouted'
+  | 'grown'
   | 'completed'
   | 'reopened'
   | 'paused'

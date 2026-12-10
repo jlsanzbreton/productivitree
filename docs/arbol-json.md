@@ -41,7 +41,7 @@ Importar **reemplaza** el árbol actual (ramas, hojas, frutos, pasiones, experie
 | `purpose` | El sol del árbol: para qué es todo. |
 | `passions` | Raíces. Texto o `{ name, description }`. |
 | `experience` | Tramos del tronco (se muestran hasta 5). Texto o `{ name, description }`. |
-| `apps` | Dónde se trabaja. `kind`: `webapp`, `bear`, `github`, `docs` u `other`. `openUrl` admite `{rama}`, `{tarea}` y `{etiqueta}`. `tracking`: `manual` o `link`. |
+| `apps` | Dónde se trabaja. `kind`: `webapp`, `bear`, `github`, `docs`, `writerslens`, `youtube` u `other`. `openUrl` admite `{rama}`, `{tarea}` y `{etiqueta}`. `tracking`: `manual`, `link` o `auto` (la app de Mac la consulta sola: Writer's Lens y YouTube). En YouTube, `channelId` es el ID del canal (UC…). |
 | `branches[].name` | Obligatorio. Una rama es un proyecto. |
 | `priority` | 1 a 5: el grosor de la rama. |
 | `status` | `active`, `paused` o `completed` (las cerradas van al archivo). |
@@ -49,6 +49,8 @@ Importar **reemplaza** el árbol actual (ramas, hojas, frutos, pasiones, experie
 | `passion` | Nombre de una de `passions`. |
 | `side`, `height` | Opcionales: `left`, `right` o `center`, y altura en el tronco de 0 (abajo) a 1 (arriba). Si faltan, las ramas se alternan y las más antiguas quedan abajo. |
 | `leaves[]` | Hojas (tareas). `lastActivity` es una fecha ISO o un número de días atrás; decide el color (verde reciente, amarillo, seca). `done: true` si está hecha. |
+| `leaves[].leaves[]` | Opcional: hojas dentro de una hoja. Esa hoja se dibuja como una ramita con sus propias hojas (un solo nivel). Desde su ficha se puede convertir en rama. |
+| `grownFrom` | Opcional: nombre de la rama de la que creció esta (al convertir una ramita en rama). Sale del tronco junto a ella. |
 | `fruits[]` | Frutos (productos finales). `harvested: true` si ya está listo. |
 
 ## Enlaces de actividad
