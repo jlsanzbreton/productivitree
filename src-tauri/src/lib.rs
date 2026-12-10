@@ -4,6 +4,9 @@
 //! cannot do: keep the tree in a file on the Mac, receive `productivitree://` activity
 //! links from other apps, and listen to a global keyboard shortcut for quick logging.
 //! The only network call is reading a YouTube channel's public feed, on request.
+//! It can also read the commits of local git repos (see `git.rs`).
+
+mod git;
 
 use std::fs;
 use std::io::{ErrorKind, Write};
@@ -193,6 +196,18 @@ async fn fetch_youtube_feed(channel_id: String) -> Result<String, String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Git repos inside ~/dev, to suggest one for each branch.
+#[tauri::command]
+async fn list_git_repos() -> Result<Vec<git::RepoInfo>, String> {
+    tauri::async_runtime::spawn_blocking(git::list_repos).await.map_err(|e| e.to_string())?
+}
+
+/// Commits made in a local repo since a date (ISO), for watering its branch.
+#[tauri::command]
+async fn git_recent_commits(path: String, since: String) -> Result<git::RepoLog, String> {
+    tauri::async_runtime::spawn_blocking(move || git::recent_commits(&path, &since)).await.map_err(|e| e.to_string())?
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
@@ -227,6 +242,8 @@ pub fn run() {
             data_location,
             open_external,
             fetch_youtube_feed,
+            list_git_repos,
+            git_recent_commits,
             write_user_file,
             append_log,
             read_log,

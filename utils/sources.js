@@ -98,7 +98,15 @@ export const describeWritersLensEdit = (edit) => {
  */
 export const mergeDuplicateSources = (connections = [], projects = []) => {
   const keyOf = (c) =>
-    c.tracking !== 'auto' ? '' : c.kind === 'writerslens' ? 'writerslens' : c.kind === 'youtube' && c.channelId ? `youtube:${c.channelId}` : '';
+    c.tracking !== 'auto'
+      ? ''
+      : c.kind === 'writerslens'
+        ? 'writerslens'
+        : c.kind === 'youtube' && c.channelId
+          ? `youtube:${c.channelId}`
+          : c.kind === 'gitrepo' && c.repoPath
+            ? `git:${c.repoPath}`
+            : '';
   const branches = (c) => projects.filter((p) => p.appId === c.id).length;
   const groups = new Map();
   connections.forEach((c) => {
@@ -120,6 +128,7 @@ export const mergeDuplicateSources = (connections = [], projects = []) => {
         projectBranch: { ...(o.projectBranch || {}), ...(state.projectBranch || {}) },
         ...(state.sections || o.sections ? { sections: state.sections || o.sections } : {}),
         ...(state.seenVideos || o.seenVideos ? { seenVideos: [...new Set([...(o.seenVideos || []), ...(state.seenVideos || [])])] } : {}),
+        ...(state.seenCommits || o.seenCommits ? { seenCommits: [...new Set([...(o.seenCommits || []), ...(state.seenCommits || [])])] } : {}),
         ...(state.firstWatered || o.firstWatered ? { firstWatered: [...new Set([...(o.firstWatered || []), ...(state.firstWatered || [])])] } : {}),
       };
       if (!openUrl && other.openUrl) openUrl = other.openUrl;
@@ -133,4 +142,70 @@ export const mergeDuplicateSources = (connections = [], projects = []) => {
     projects: projects.map((p) => (p.appId && replaced.has(p.appId) ? { ...p, appId: replaced.get(p.appId) } : p)),
     changed: true,
   };
+};
+
+/**
+ * Reads `git log --format=%H%x1f%aI%x1f%an%x1f%s%x1e` (sent by the Mac app).
+ * @returns {{hash: string, at: string, author: string, subject: string}[]} newest first, as git gives them
+ */
+export const parseGitLog = (text) =>
+  String(text || '')
+    .split('\u001e')
+    .map((record) => record.replace(/^\s+/, ''))
+    .filter(Boolean)
+    .map((record) => {
+      const [hash = '', at = '', author = '', subject = ''] = record.split('\u001f');
+      return { hash: hash.trim(), at: at.trim(), author: author.trim(), subject: subject.trim() || 'Commit sin mensaje' };
+    })
+    .filter((commit) => /^[0-9a-f]{7,64}$/.test(commit.hash));
+
+/** Commits not watered before, oldest first so the leaf's history reads in order. */
+export const newCommits = (commits, seenHashes = []) => {
+  const seen = new Set(seenHashes);
+  return commits.filter((commit) => !seen.has(commit.hash)).sort((a, b) => a.at.localeCompare(b.at));
+};
+
+/** Web page of a commit when the repo's origin is on GitHub ('' otherwise). */
+export const commitUrl = (remote, hash) => {
+  const match = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(String(remote || '').trim());
+  return match && hash ? `https://github.com/${match[1]}/${match[2]}/commit/${hash}` : '';
+};
+
+const repoWords = (text) =>
+  String(text || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 1);
+
+/**
+ * The branch whose name looks like the repo's folder name (editor-studio ↔ «Editor Studio»),
+ * or null. Only a suggestion: the person confirms it before anything is connected.
+ * @param {string} repoName
+ * @param {{id: string, title: string}[]} branches
+ */
+export const suggestBranchForRepo = (repoName, branches = []) => {
+  const repo = repoWords(repoName);
+  if (!repo.length) return null;
+  const joined = repo.join('');
+  let best = null;
+  let bestScore = 0;
+  branches.forEach((branch) => {
+    const words = repoWords(branch.title);
+    if (!words.length) return;
+    const title = words.join('');
+    let score = 0;
+    if (title === joined) score = 3;
+    else if (title.includes(joined) || joined.includes(title)) score = 2;
+    else {
+      const shared = repo.filter((word) => word.length > 2 && words.includes(word)).length;
+      if (shared) score = shared / Math.max(repo.length, words.length);
+    }
+    if (score > bestScore) {
+      best = branch;
+      bestScore = score;
+    }
+  });
+  return bestScore >= 0.5 ? best : null;
 };

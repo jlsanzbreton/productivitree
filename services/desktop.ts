@@ -137,6 +137,23 @@ export const listenQuickLogShortcut = (onPress: () => void): (() => void) => {
 /** Public feed (Atom XML) of a YouTube channel, read by the Mac app. */
 export const fetchYoutubeFeed = (channelId: string): Promise<string> => invoke<string>('fetch_youtube_feed', { channelId });
 
+export interface LocalRepo {
+  name: string;
+  path: string;
+}
+export interface LocalRepoLog {
+  /** Raw git log; read it with parseGitLog. */
+  log: string;
+  remote: string;
+  author: string;
+}
+
+/** Git repos inside ~/dev (Mac app). */
+export const listLocalRepos = (): Promise<LocalRepo[]> => invoke<LocalRepo[]>('list_git_repos');
+
+/** Commits on the repo's local branches since `since` (ISO), by the repo's own user. */
+export const readLocalCommits = (path: string, since: string): Promise<LocalRepoLog> => invoke<LocalRepoLog>('git_recent_commits', { path, since });
+
 /**
  * Asks yes/no. window.confirm does nothing inside the Mac app's window (it answers "no"
  * without showing anything), so there it uses the native macOS dialog.

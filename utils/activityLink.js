@@ -130,7 +130,8 @@ export const applyActivity = ({ projects, stages, userId, now = new Date(), newI
 
   const updated = {
     ...target,
-    lastActivityAt: stamp,
+    // An older event (a commit read later) does not make the leaf look less recent.
+    lastActivityAt: String(target.lastActivityAt || '') > stamp ? target.lastActivityAt : stamp,
     status: target.status === 'completed' ? 'completed' : 'in_progress',
     activity: [entry, ...(target.activity || [])].slice(0, MAX_ACTIVITY),
   };

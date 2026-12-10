@@ -17,9 +17,11 @@ interface TaskBenchProps {
 
 /** Workbench for one leaf: continue in its app, see what was done, take notes, pick its fruit. */
 const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFruit, onOpenFruit, onOpenTask, onPromoted }) => {
-  const { currentTasks, projects, connections, achievements, patchTask, logTaskWork, setTaskDone, archiveItem, sproutLeaf, promoteTwig, setTaskParent } =
+  const { currentTasks, projects, connections, achievements, patchTask, logTaskWork, commentActivity, setTaskDone, archiveItem, sproutLeaf, promoteTwig, setTaskParent } =
     useContext(AppContext) as AppContextType;
   const [kidTitle, setKidTitle] = useState('');
+  /** Entry of the history being commented, and the text being written. */
+  const [commenting, setCommenting] = useState<{ id: string; text: string } | null>(null);
   const task = currentTasks.find((item) => item.id === taskId) || null;
   const project = task ? projects.find((item) => item.id === task.projectId) || null : null;
   const [notes, setNotes] = useState(task?.notes || '');
@@ -31,6 +33,7 @@ const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFr
     setNotes(task?.notes || '');
     setLink(task?.link || '');
     setKidTitle('');
+    setCommenting(null);
     // Only reset the fields when another task is opened.
   }, [task?.id]);
 
@@ -135,8 +138,44 @@ const TaskBench: React.FC<TaskBenchProps> = ({ taskId, open, onClose, onSproutFr
               ) : (
                 entry.text
               )}
+              {commenting?.id === entry.id ? (
+                <form
+                  className="lt-inline"
+                  style={{ display: 'flex', gap: 8, marginTop: 4 }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    commentActivity(task.id, entry.id, commenting.text);
+                    setCommenting(null);
+                  }}
+                >
+                  <input
+                    className="lt-input"
+                    autoFocus
+                    value={commenting.text}
+                    placeholder="Qué hiciste, por qué, qué falta…"
+                    aria-label="Comentario"
+                    onChange={(e) => setCommenting({ id: entry.id, text: e.target.value })}
+                    onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setCommenting(null))}
+                  />
+                  <button className="lt-btn" type="submit">
+                    Guardar
+                  </button>
+                </form>
+              ) : entry.comment ? (
+                <span className="lt-plain" style={{ display: 'block', fontStyle: 'italic', margin: '2px 0' }}>
+                  {entry.comment}
+                </span>
+              ) : null}
               <span className="src">
                 {entry.source} · {when(entry.at)}
+                {commenting?.id !== entry.id && (
+                  <>
+                    {' · '}
+                    <button className="lt-link" onClick={() => setCommenting({ id: entry.id, text: entry.comment || '' })}>
+                      {entry.comment ? 'editar comentario' : 'comentar'}
+                    </button>
+                  </>
+                )}
               </span>
             </li>
           ))}
