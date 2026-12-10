@@ -208,6 +208,12 @@ async fn git_recent_commits(path: String, since: String) -> Result<git::RepoLog,
     tauri::async_runtime::spawn_blocking(move || git::recent_commits(&path, &since)).await.map_err(|e| e.to_string())?
 }
 
+/// Opens a local repo folder in the code editor (or Finder): «Continuar en…» of its leaf.
+#[tauri::command]
+async fn open_repo_folder(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || git::open_repo(&path)).await.map_err(|e| e.to_string())?
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.unminimize();
@@ -244,6 +250,7 @@ pub fn run() {
             fetch_youtube_feed,
             list_git_repos,
             git_recent_commits,
+            open_repo_folder,
             write_user_file,
             append_log,
             read_log,

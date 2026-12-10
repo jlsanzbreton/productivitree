@@ -81,6 +81,41 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
+/// Code editors tried, in order, to open a repo folder; Finder if none is installed.
+const EDITORS: [&str; 5] = ["Visual Studio Code", "Cursor", "Zed", "Sublime Text", "Nova"];
+
+/// The first installed editor (in /Applications or ~/Applications), if any.
+fn installed_editor() -> Option<(String, PathBuf)> {
+    let home = home().ok();
+    EDITORS.iter().find_map(|name| {
+        let app = format!("{name}.app");
+        let mut places = vec![PathBuf::from("/Applications").join(&app)];
+        if let Some(home) = &home {
+            places.push(home.join("Applications").join(&app));
+        }
+        places.into_iter().find(|p| p.exists()).map(|p| (name.to_string(), p))
+    })
+}
+
+/// Opens the repo folder in your code editor, or in Finder. Returns where it opened.
+pub fn open_repo(path: &str) -> Result<String, String> {
+    let dir = resolve_repo(path)?;
+    let (label, mut command) = match installed_editor() {
+        Some((name, app)) => {
+            let mut c = Command::new("/usr/bin/open");
+            c.arg("-a").arg(app);
+            (name, c)
+        }
+        None => ("Finder".to_string(), Command::new("/usr/bin/open")),
+    };
+    let status = command.arg(&dir).status().map_err(|e| format!("No se pudo abrir la carpeta: {e}"))?;
+    if status.success() {
+        Ok(label)
+    } else {
+        Err("No se pudo abrir la carpeta.".into())
+    }
+}
+
 /// Repos directly inside ~/dev, sorted by name.
 pub fn list_repos() -> Result<Vec<RepoInfo>, String> {
     let base = home()?.join(REPOS_FOLDER);

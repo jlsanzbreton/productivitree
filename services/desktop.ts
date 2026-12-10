@@ -154,6 +154,9 @@ export const listLocalRepos = (): Promise<LocalRepo[]> => invoke<LocalRepo[]>('l
 /** Commits on the repo's local branches since `since` (ISO), by the repo's own user. */
 export const readLocalCommits = (path: string, since: string): Promise<LocalRepoLog> => invoke<LocalRepoLog>('git_recent_commits', { path, since });
 
+/** Opens a local repo folder in your code editor (or Finder). Resolves with where it opened. */
+export const openRepoFolder = (path: string): Promise<string> => invoke<string>('open_repo_folder', { path });
+
 /**
  * Asks yes/no. window.confirm does nothing inside the Mac app's window (it answers "no"
  * without showing anything), so there it uses the native macOS dialog.

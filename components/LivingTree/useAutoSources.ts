@@ -91,27 +91,34 @@ export const useAutoSources = ({ onToast, onAsk }: { onToast: (text: string) => 
     if (moved) patchSourceState(connection.id, { projectBranch: map });
   };
 
-  // One watering per commit on the branch's most recent open leaf (or a leaf named after the
-  // repo if the branch has none). Only commits made after connecting count.
+  // One watering per commit, on the repo's own leaf only: its branch feels it through that leaf.
+  // Only commits made after connecting count.
   const checkGitRepo = async (connection: AppConnection) => {
-    const { patchSourceState, recordExternalActivity } = ctxRef.current;
+    const { patchSourceState, recordExternalActivity, currentTasks, projects } = ctxRef.current;
     if (!connection.repoPath) throw new Error('Falta la carpeta del repo.');
+    if (!connection.taskId) throw new Error('Elige la hoja que riega este repo (Editar).');
+    const leaf = currentTasks.find((t) => t.id === connection.taskId && !t.deletedAt);
+    if (!leaf) throw new Error('Su hoja ya no está: elige otra (Editar).');
     const since = connection.sourceState?.since || connection.createdAt;
     const { log, remote } = await readLocalCommits(connection.repoPath, since);
     const fresh = newCommits(parseGitLog(log), connection.sourceState?.seenCommits);
-    const branch = branchFor(connection);
-    if (fresh.length && !branch) throw new Error('Marca en qué rama va este repo para que sus commits la rieguen.');
+    const branch = projects.find((p) => p.id === leaf.projectId && !p.deletedAt);
+    if (!branch) throw new Error('La rama de su hoja ya no está: elige otra hoja (Editar).');
     const watered: string[] = [];
     fresh.forEach((commit) => {
-      if (!branch) return;
-      const activity = { branch: branch.id, app: connection.name, note: commit.subject, url: commitUrl(remote, commit.hash), at: commit.at };
-      let result = recordExternalActivity(activity);
-      if (!result.ok) result = recordExternalActivity({ ...activity, task: connection.name });
+      const result = recordExternalActivity({
+        branch: branch.id,
+        task: leaf.id,
+        app: connection.name,
+        note: commit.subject,
+        url: commitUrl(remote, commit.hash),
+        at: commit.at,
+      });
       if (result.ok) watered.push(commit.hash);
     });
-    if (watered.length && branch) {
+    if (watered.length) {
       handlers.current.onToast(
-        watered.length === 1 ? `${connection.name} regó ${branch.title}: «${fresh[0].subject}».` : `${watered.length} commits de ${connection.name} regaron ${branch.title}.`
+        watered.length === 1 ? `${connection.name} regó «${leaf.title}»: «${fresh[0].subject}».` : `${watered.length} commits de ${connection.name} regaron «${leaf.title}».`
       );
     }
     const seen = [...new Set([...(connection.sourceState?.seenCommits || []), ...watered])].slice(-500);

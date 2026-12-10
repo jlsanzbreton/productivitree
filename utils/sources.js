@@ -165,10 +165,16 @@ export const newCommits = (commits, seenHashes = []) => {
   return commits.filter((commit) => !seen.has(commit.hash)).sort((a, b) => a.at.localeCompare(b.at));
 };
 
+/** Web page of the repo when its origin is on GitHub ('' otherwise). */
+export const repoWebUrl = (remote) => {
+  const match = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(String(remote || '').trim());
+  return match ? `https://github.com/${match[1]}/${match[2]}` : '';
+};
+
 /** Web page of a commit when the repo's origin is on GitHub ('' otherwise). */
 export const commitUrl = (remote, hash) => {
-  const match = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(String(remote || '').trim());
-  return match && hash ? `https://github.com/${match[1]}/${match[2]}/commit/${hash}` : '';
+  const repo = repoWebUrl(remote);
+  return repo && hash ? `${repo}/commit/${hash}` : '';
 };
 
 const repoWords = (text) =>
@@ -180,10 +186,10 @@ const repoWords = (text) =>
     .filter((word) => word.length > 1);
 
 /**
- * The branch whose name looks like the repo's folder name (editor-studio ↔ «Editor Studio»),
- * or null. Only a suggestion: the person confirms it before anything is connected.
+ * The leaf (or branch) whose name looks like the repo's folder name (editor-studio ↔ «Editor
+ * Studio»), or null. Only a suggestion: the person confirms it before anything is connected.
  * @param {string} repoName
- * @param {{id: string, title: string}[]} branches
+ * @param {{id: string, title: string}[]} branches leaves or branches
  */
 export const suggestBranchForRepo = (repoName, branches = []) => {
   const repo = repoWords(repoName);

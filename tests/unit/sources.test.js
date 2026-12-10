@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { commitUrl, describeWritersLensEdit, diffWritersLens, mergeDuplicateSources, newCommits, newVideos, parseGitLog, parseYoutubeChannelId, parseYoutubeFeed, suggestBranchForRepo } from '../../utils/sources.js';
+import { repoWebUrl, commitUrl, describeWritersLensEdit, diffWritersLens, mergeDuplicateSources, newCommits, newVideos, parseGitLog, parseYoutubeChannelId, parseYoutubeFeed, suggestBranchForRepo } from '../../utils/sources.js';
 
 const FEED = `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
@@ -139,4 +139,19 @@ test('one connection per local repo', () => {
   const result = mergeDuplicateSources(connections, [{ appId: 'g2' }]);
   assert.equal(result.connections.length, 2);
   assert.deepEqual([...result.connections.find((c) => c.repoPath === '/Users/j/dev/x').sourceState.seenCommits].sort(), ['a', 'b']);
+});
+
+test('repo page on GitHub, for «Ver en GitHub»', () => {
+  assert.equal(repoWebUrl('git@github.com:jlsanzbreton/terra-in-sync.git'), 'https://github.com/jlsanzbreton/terra-in-sync');
+  assert.equal(repoWebUrl('https://github.com/jlsanzbreton/productivitree'), 'https://github.com/jlsanzbreton/productivitree');
+  assert.equal(repoWebUrl(''), '');
+});
+
+test('suggests the leaf named like the repo', () => {
+  const leaves = [
+    { id: 'l1', title: 'Productivitree' },
+    { id: 'l2', title: 'Terra-In-Sync' },
+  ];
+  assert.equal(suggestBranchForRepo('terra-in-sync', leaves)?.id, 'l2');
+  assert.equal(suggestBranchForRepo('productivitree', leaves)?.id, 'l1');
 });

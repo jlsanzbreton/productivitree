@@ -106,6 +106,8 @@ export interface AppConnection {
   channelId?: string;
   /** Folder of a local git repo (~/dev/…), for kind 'gitrepo'. */
   repoPath?: string;
+  /** Leaf watered by the local repo's commits (kind 'gitrepo'); its branch feels it through the leaf. */
+  taskId?: string;
   /** Automatic sources only. */
   sourceState?: AppSourceState;
 }
